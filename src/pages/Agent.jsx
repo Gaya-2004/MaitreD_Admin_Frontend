@@ -243,31 +243,31 @@ function Agent() {
           const result = await placeOrder(orderData);
           const dbId = result.dbOrderId || result.order_id || result.id;
           const generatedOrderId = result.orderId || (dbId ? `ORD-${String(dbId).padStart(6, '0')}` : `ORD-${Math.floor(100000 + Math.random() * 900000)}`);
-          
+
           localStorage.setItem('active_order_id', generatedOrderId);
           localStorage.setItem('active_order_type', 'agent');
-          
-          navigate('/invoice', { 
-            state: { 
+
+          navigate('/invoice', {
+            state: {
               orderId: generatedOrderId,
               cartData: finalInvoiceData?.cartData || [],
               subtotal: finalInvoiceData?.subtotal || 0,
               gst: finalInvoiceData?.gst || 0,
               finalTotal: finalInvoiceData?.finalTotal || 0,
               mobileNumber: mobileNumber
-            } 
+            }
           });
         } catch (err) {
           console.error("Order placement error:", err);
-          navigate('/invoice', { 
-            state: { 
+          navigate('/invoice', {
+            state: {
               orderId: `ORD-${Math.floor(100000 + Math.random() * 900000)}`,
               cartData: finalInvoiceData?.cartData || [],
               subtotal: finalInvoiceData?.subtotal || 0,
               gst: finalInvoiceData?.gst || 0,
               finalTotal: finalInvoiceData?.finalTotal || 0,
               mobileNumber: mobileNumber
-            } 
+            }
           });
         } finally {
           setIsLoading(false);
