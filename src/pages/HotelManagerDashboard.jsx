@@ -53,12 +53,17 @@ const HotelManagerDashboard = () => {
   const userRole = getUserRoleTitle(user);
   const timeGreeting = getTimeBasedGreeting();
 
+  // Synchronously ensure admin_selected_restaurant matches URL hotelId before child requests fire
+  if (hotelId && !isNaN(hotelId)) {
+    localStorage.setItem('admin_selected_restaurant', String(hotelId));
+  }
+
   useEffect(() => {
     if (hotelId === 'consumption') {
       setActivePage('consumption');
       navigate('/manager-dashboard', { replace: true });
     } else if (hotelId && !isNaN(hotelId)) {
-      localStorage.setItem('admin_selected_restaurant', hotelId);
+      localStorage.setItem('admin_selected_restaurant', String(hotelId));
     } else if (user?.role !== 'SUPER_ADMIN') {
       // Managers are pinned to their own hotel server-side; clear any stale selection.
       localStorage.removeItem('admin_selected_restaurant');
@@ -557,7 +562,7 @@ const HotelManagerDashboard = () => {
           )}
 
           {activePage === 'menu' && (
-            <MenuManagement />
+            <MenuManagement key={hotelId || 'default'} />
           )}
 
           {activePage === 'catering_menu' && (

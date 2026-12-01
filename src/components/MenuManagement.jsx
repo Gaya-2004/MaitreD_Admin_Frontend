@@ -218,7 +218,7 @@ const MenuManagement = () => {
 
   const filteredItems = items.filter(item => {
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          (item.item_code && item.item_code.toLowerCase().includes(searchQuery.toLowerCase()));
+                          (item.item_code && String(item.item_code).toLowerCase().includes(searchQuery.toLowerCase()));
     
     let matchesCategory = true;
     const categoryObj = categories.find(c => c.id === item.category_id);
@@ -308,7 +308,7 @@ const MenuManagement = () => {
         <button
           onClick={() => {
             setEditingItem(null);
-            setNewItem({ name: '', ac_type: 'Both', category_id: '', price: '', description: '', quantity: '0', image_url: '' });
+            setNewItem({ item_code: '', name: '', ac_type: 'Both', category_id: '', price: '', description: '', quantity: '0', image_url: '' });
             setIsModalOpen(true);
           }}
           style={{

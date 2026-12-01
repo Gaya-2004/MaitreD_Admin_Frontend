@@ -821,7 +821,10 @@ const AdminDashboard = () => {
                   {topHotels.map((hotel, idx) => (
                     <div
                       key={idx}
-                      onClick={() => navigate(`/manager-dashboard/${hotel.id}`)}
+                      onClick={() => {
+                        localStorage.setItem('admin_selected_restaurant', String(hotel.id));
+                        navigate(`/manager-dashboard/${hotel.id}`);
+                      }}
                       style={{
                         display: 'flex',
                         alignItems: 'center',
@@ -1008,7 +1011,10 @@ const AdminDashboard = () => {
                   {filteredHotels.map((hotel) => (
                     <div
                       key={hotel.id}
-                      onClick={() => navigate(`/manager-dashboard/${hotel.id}`)}
+                      onClick={() => {
+                        localStorage.setItem('admin_selected_restaurant', String(hotel.id));
+                        navigate(`/manager-dashboard/${hotel.id}`);
+                      }}
                       className="admin-mobile-card"
                       style={{
                         padding: '0',
