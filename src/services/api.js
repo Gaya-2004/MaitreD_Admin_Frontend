@@ -19,21 +19,21 @@ const api = axios.create({
  */
 export function rewriteImageUrl(url) {
   if (!url) return url;
-  
+
   // Remove any explicit localhost/127.0.0.1 references with any port
   let cleanUrl = url.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/, '');
-  
+
   // If the url is just a filename (no slashes, no http), assume it's in /static/images/
   if (!cleanUrl.includes('/') && !cleanUrl.startsWith('http')) {
     cleanUrl = `/static/images/${cleanUrl}`;
   }
-  
+
   // If we have a base API URL and the path is relative, prefix it
   const API_BASE_URL = import.meta.env.VITE_API_URL || '';
   if (API_BASE_URL && cleanUrl.startsWith('/')) {
     return `${API_BASE_URL.replace(/\/$/, '')}${cleanUrl}`;
   }
-  
+
   return cleanUrl;
 }
 
@@ -97,7 +97,7 @@ api.interceptors.response.use(
         if (refreshResponse.data.access_token) {
           localStorage.setItem('access_token', refreshResponse.data.access_token);
           localStorage.setItem('user', JSON.stringify(refreshResponse.data.user));
-          
+
           // Update the authorization header for the retried request
           originalRequest.headers.Authorization = `Bearer ${refreshResponse.data.access_token}`;
           return api(originalRequest);
@@ -211,7 +211,7 @@ export const tableService = {
     const response = await api.get('/api/v1/tables', { params });
     return response.data;
   },
-  
+
   updateTable: async (tableId, tableData) => {
     const response = await api.patch(`/api/v1/tables/${tableId}`, tableData);
     return response.data;

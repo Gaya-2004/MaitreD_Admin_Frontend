@@ -51,6 +51,8 @@ function CashierDashboard() {
   const [paymentMethod, setPaymentMethod] = useState('Cash');
   const [cashTendered, setCashTendered] = useState('');
   const [orderType, setOrderType] = useState('take-away');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [showPhoneModal, setShowPhoneModal] = useState(false);
   const [futureSale, setFutureSale] = useState({ name: '', address: '', city: '', phone: '', deliveryDate: '' });
   const [lastOrderType, setLastOrderType] = useState('take-away');
   const [lastFutureSale, setLastFutureSale] = useState(null);
@@ -340,14 +342,27 @@ function CashierDashboard() {
       .catch(err => console.error("Error fetching categories:", err));
   }, [user]);
 
-  const submitBill = useCallback(() => {
+  const submitBill = useCallback((phoneOverride = null, skipWhatsApp = false) => {
     if (cart.length === 0) return;
     const totalAmt = cart.reduce((sum, item) => sum + item.amount, 0);
+    const activePhoneRaw = String(
+      phoneOverride !== null ? phoneOverride : (customerPhone || futureSale.phone || '')
+    ).trim();
+    const phoneDigits = activePhoneRaw.replace(/\D/g, '');
+    const currentOrderMode = orderType === 'take-away' ? 'Takeaway' : orderType === 'delivery' ? 'Delivery' : 'Dine-in';
+    const currentCartSnapshot = cart.map(c => ({
+      id: c.id,
+      name: c.description,
+      quantity: c.qty,
+      price: c.rate,
+    }));
 
     const payload = {
       table_number: orderType === 'take-away' ? 'takeaway' : orderType === 'delivery' ? 'N/A' : '1', // Default to 1 for dine-in if not provided
-      order_type: orderType === 'take-away' ? 'Takeaway' : orderType === 'delivery' ? 'Delivery' : 'Dine-in',
+      order_type: currentOrderMode,
       payment_method: paymentMethod,
+      customer_name: futureSale.name || undefined,
+      customer_phone: phoneDigits.length >= 10 ? phoneDigits : undefined,
       cart: cart.map(c => ({ id: c.id, quantity: c.qty, price: c.rate })),
       subtotal: totalAmt,
       gst: 0,
@@ -358,13 +373,14 @@ function CashierDashboard() {
 
     api.post(`/api/v1/orders?restaurant_id=${user?.restaurant_id}`, payload)
       .then(res => {
+        const syncedBillNo = res.data?.bill_no || billNo;
         toast.success(`Order placed successfully! ID: ${res.data.orderId || 'Unknown'}`);
         // 0-SECOND INSTANT KDS SYNC BROADCAST
         try {
           const syncPing = {
             type: 'ORDER_PLACED',
             orderId: res.data.orderId,
-            billNo: res.data.bill_no || billNo,
+            billNo: syncedBillNo,
             restaurantId: user?.restaurant_id,
             timestamp: Date.now()
           };
@@ -376,6 +392,35 @@ function CashierDashboard() {
           localStorage.setItem('kds_instant_sync_ping', JSON.stringify(syncPing));
         } catch (syncErr) {
           console.warn('KDS broadcast sync error:', syncErr);
+        }
+
+        if (!skipWhatsApp && phoneDigits.length >= 10) {
+          const now = new Date();
+          toast.info(`Sending WhatsApp receipt to ${phoneDigits}...`);
+          api.post('/api/v1/whatsapp/send-bill-bundle', {
+            phone: phoneDigits,
+            bill_number: syncedBillNo,
+            restaurant_id: user?.restaurant_id,
+            bill: {
+              billNo: syncedBillNo,
+              dateStr: now.toLocaleString('en-IN'),
+              dateShort: now.toLocaleDateString('en-IN'),
+              orderModeLabel: currentOrderMode,
+              paymentMethod: paymentMethod || 'Cash',
+              customerName: futureSale.name || '',
+              customerPhone: phoneDigits,
+              subtotal: totalAmt,
+              extraCharges: 0,
+              total: totalAmt,
+              items: currentCartSnapshot,
+              hotel: restaurantData || undefined,
+            },
+          })
+            .then(() => toast.success(`WhatsApp bill sent to ${phoneDigits}`))
+            .catch((waErr) => {
+              const detail = waErr?.response?.data?.detail || waErr.message || 'WhatsApp dispatch failed';
+              toast.error(`WhatsApp failed: ${detail}`);
+            });
         }
       })
       .catch(err => {
@@ -392,8 +437,9 @@ function CashierDashboard() {
     setLastOrderType(orderType);
     setLastPaymentMethod(paymentMethod);
     setLastFutureSale({ ...futureSale });
+    setCustomerPhone('');
     setFutureSale({ name: '', address: '', city: '', phone: '', deliveryDate: '' });
-  }, [cart, billNo, orderType, paymentMethod, futureSale, user]);
+  }, [cart, billNo, orderType, paymentMethod, futureSale, customerPhone, restaurantData, user]);
 
   const handleVoiceCommand = (toolName, toolResult) => {
     if (toolName === 'add_to_cart_cashier' && toolResult?.items) {
@@ -435,8 +481,16 @@ function CashierDashboard() {
     }
   };
 
-  const handleCheckout = () => {
-    submitBill();
+  const handleCheckout = (phoneOverride = null, skipWhatsApp = false) => {
+    if (cart.length === 0) return;
+    if (orderType === 'take-away' && phoneOverride === null && !skipWhatsApp) {
+      const existingDigits = String(customerPhone || '').replace(/\D/g, '');
+      if (existingDigits.length < 10) {
+        setShowPhoneModal(true);
+        return;
+      }
+    }
+    submitBill(phoneOverride, skipWhatsApp);
     setShowInvoice(true);
     setRightPanelState('CART');
     
@@ -1049,6 +1103,19 @@ function CashierDashboard() {
 
               {/* FIXED AT BOTTOM: Payment Summary */}
               <div className="cart-footer" style={{ flexShrink: 0 }}>
+                {(orderType === 'take-away' || orderType === 'delivery') && (
+                  <div style={{ marginBottom: '10px' }}>
+                    <input
+                      type="tel"
+                      className="input-field"
+                      placeholder="Customer WhatsApp mobile (10-digit)"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d+]/g, ''))}
+                      maxLength={13}
+                      style={{ width: '100%', padding: '8px 10px', fontSize: '13px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '12px' }}>
                   <button
                     className="btn-future-sale"
@@ -1123,6 +1190,63 @@ function CashierDashboard() {
         futureSale={futureSale}
         setFutureSale={setFutureSale}
       />
+
+      {showPhoneModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 1200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ background: '#fff', borderRadius: '14px', width: '100%', maxWidth: '420px', padding: '22px', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>WhatsApp Digital Receipt</h3>
+              <button onClick={() => setShowPhoneModal(false)} style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer' }}>×</button>
+            </div>
+            <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '14px' }}>
+              Enter the customer's 10-digit mobile number to send the Takeaway PDF bill on WhatsApp, or click Print Only.
+            </p>
+            <input
+              type="tel"
+              autoFocus
+              maxLength={13}
+              placeholder="10-digit WhatsApp mobile number"
+              value={customerPhone}
+              onChange={(e) => setCustomerPhone(e.target.value.replace(/[^\d+]/g, ''))}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const d = customerPhone.replace(/\D/g, '');
+                  setShowPhoneModal(false);
+                  handleCheckout(d.length >= 10 ? d : '', d.length < 10);
+                } else if (e.key === 'Escape') {
+                  setShowPhoneModal(false);
+                  handleCheckout('', true);
+                }
+              }}
+              style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1.5px solid #DF9B34', fontSize: '15px', marginBottom: '16px', boxSizing: 'border-box' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPhoneModal(false);
+                  handleCheckout('', true);
+                }}
+                style={{ padding: '9px 14px', borderRadius: '8px', border: '1px solid #d1d5db', background: '#fff', fontWeight: 600, cursor: 'pointer' }}
+              >
+                Print Only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const d = customerPhone.replace(/\D/g, '');
+                  setShowPhoneModal(false);
+                  handleCheckout(d.length >= 10 ? d : '', d.length < 10);
+                }}
+                style={{ padding: '9px 16px', borderRadius: '8px', border: 'none', background: '#16a34a', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {customerPhone.replace(/\D/g, '').length >= 10 ? 'Print & Send WhatsApp' : 'Print Bill'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <VoiceWidget onVoiceCommand={handleVoiceCommand} />
     </div>
   );
