@@ -3,8 +3,8 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Loader } from 'lucide-react';
 
-const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated, loading } = useAuth();
+const ProtectedRoute = ({ children, allowedRoles = null }) => {
+  const { isAuthenticated, loading, user } = useAuth();
 
   if (loading) {
     return (
@@ -27,6 +27,16 @@ const ProtectedRoute = ({ children }) => {
 
   if (!isAuthenticated) {
     return <Navigate to="/" replace />;
+  }
+
+  if (allowedRoles && user && !allowedRoles.includes(user.role)) {
+    if (user.role === 'SUPER_ADMIN') {
+      return <Navigate to="/admin-dashboard" replace />;
+    }
+    if (user.role === 'CASHIER') {
+      return <Navigate to="/cashier-dashboard" replace />;
+    }
+    return <Navigate to="/manager-dashboard" replace />;
   }
 
   return children;

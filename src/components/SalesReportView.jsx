@@ -1292,13 +1292,13 @@ const SalesReportView = ({ mode = 'TOTAL', onBack }) => {
         }}>
           <div style={{ textAlign: 'center', marginBottom: '12px' }}>
             <h1 style={{ fontSize: '16px', fontWeight: 'bold', margin: '0 0 4px 0', textTransform: 'uppercase' }}>
-              {reportData?.restaurant?.name || 'MAITRED GOURMET BISTRO'}
+              {reportData?.restaurant?.name || 'Restaurant Sales Report'}
             </h1>
             <p style={{ margin: '0 0 2px 0', textTransform: 'uppercase' }}>
-              {reportData?.restaurant?.address || 'MUGALIVAKKAM, CHENNAI'}
+              {reportData?.restaurant?.address || ''}
             </p>
             <p style={{ margin: '0 0 6px 0', textTransform: 'uppercase' }}>
-              PH: {reportData?.restaurant?.phone || '9597066563'} GSTIN: {reportData?.restaurant?.gstin || '33ADLPV4810B3ZQ'}
+              {reportData?.restaurant?.phone ? `PH: ${reportData.restaurant.phone} ` : ''}{reportData?.restaurant?.gstin ? `GSTIN: ${reportData.restaurant.gstin}` : ''}
             </p>
             <div style={{ borderTop: '1px dashed #000', margin: '8px 0' }} />
             <h2 style={{ fontSize: '14px', fontWeight: 'bold', margin: '4px 0', textTransform: 'uppercase' }}>

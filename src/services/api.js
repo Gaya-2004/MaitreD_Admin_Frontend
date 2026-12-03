@@ -44,16 +44,28 @@ api.interceptors.request.use((config) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
-  // Inject admin_selected_restaurant so a SUPER_ADMIN's writes target the hotel they opened.
-  // (Managers are pinned to their own hotel by the backend, regardless of this value.)
-  const adminSelectedRestaurant = localStorage.getItem('admin_selected_restaurant');
+  // Inject admin_selected_restaurant ONLY for SUPER_ADMIN so their writes target the hotel they opened.
+  // All non-SUPER_ADMIN roles (HOTEL_ADMIN, MANAGER, CASHIER, WAITER) are pinned by the backend to their DB restaurant_id.
+  let currentUser = null;
+  try {
+    const rawUser = localStorage.getItem('user');
+    currentUser = rawUser ? JSON.parse(rawUser) : null;
+  } catch (e) {
+    currentUser = null;
+  }
+
+  const adminSelectedRestaurant =
+    currentUser?.role === 'SUPER_ADMIN'
+      ? localStorage.getItem('admin_selected_restaurant')
+      : null;
+
   if (adminSelectedRestaurant && !config._skipRestaurantInjection) {
     if (config.method === 'get' || config.method === 'delete') {
       config.params = { restaurant_id: adminSelectedRestaurant, ...config.params };
     } else if (config.method === 'post' || config.method === 'patch' || config.method === 'put') {
       if (config.data && typeof config.data === 'object' && !(config.data instanceof FormData)) {
         if (!config.data.restaurant_id) {
-          config.data.restaurant_id = parseInt(adminSelectedRestaurant);
+          config.data.restaurant_id = parseInt(adminSelectedRestaurant, 10);
         }
       } else if (config.data instanceof FormData) {
         if (!config.data.has('restaurant_id')) {
@@ -95,6 +107,7 @@ api.interceptors.response.use(
         toast.info("Session expired. Please log in again.");
         localStorage.removeItem('access_token');
         localStorage.removeItem('user');
+        localStorage.removeItem('admin_selected_restaurant');
         sessionStorage.removeItem('voice_chat_history');
         window.location.href = '/';
         return Promise.reject(refreshError);
@@ -112,31 +125,12 @@ api.interceptors.response.use(
   }
 );
 
-export const DUMMY_RESTAURANTS = [
-  {
-    id: 1,
-    name: 'MaitreD Bistro',
-    address: '102 Luxury Boulevard, Central District',
-    phone: '+91 98765 43210',
-    is_active: true,
-    total_tables: 12,
-    active_orders: 4,
-    created_at: new Date().toISOString()
-  },
-  {
-    id: 2,
-    name: 'MaitreD Grand Lounge',
-    address: '45 Heritage Square, Bay Area',
-    phone: '+91 98765 43211',
-    is_active: true,
-    total_tables: 16,
-    active_orders: 6,
-    created_at: new Date().toISOString()
-  }
-];
+export const DUMMY_RESTAURANTS = [];
 
 export const authService = {
   login: async (email, password, role = undefined) => {
+    localStorage.removeItem('admin_selected_restaurant');
+    sessionStorage.removeItem('voice_chat_history');
     const response = await api.post('/api/v1/auth/login', { email, password, role });
     if (response.data.access_token) {
       localStorage.setItem('access_token', response.data.access_token);
@@ -179,70 +173,36 @@ export const restaurantService = {
   getPublicRestaurants: async () => {
     try {
       const response = await api.get('/api/v1/public/restaurants');
-      if (Array.isArray(response.data) && response.data.length > 0) {
-        return response.data;
-      }
-      return DUMMY_RESTAURANTS;
+      return Array.isArray(response.data) ? response.data : [];
     } catch (err) {
-      console.warn('Backend unavailable, using dummy MaitreD restaurants:', err);
-      return DUMMY_RESTAURANTS;
+      console.warn('Failed to fetch public restaurants:', err);
+      return [];
     }
   },
 
   getAdminRestaurants: async () => {
-    try {
-      const response = await api.get('/api/v1/restaurants');
-      if (Array.isArray(response.data) && response.data.length > 0) {
-        return response.data;
-      }
-      return DUMMY_RESTAURANTS;
-    } catch (err) {
-      console.warn('Backend unavailable, using dummy MaitreD restaurants:', err);
-      return DUMMY_RESTAURANTS;
-    }
+    const response = await api.get('/api/v1/restaurants');
+    return Array.isArray(response.data) ? response.data : [];
   },
 
   createRestaurant: async (restaurantData) => {
-    try {
-      const response = await api.post('/api/v1/restaurants', restaurantData);
-      return response.data;
-    } catch (err) {
-      console.warn('Backend unavailable, using dummy created restaurant:', err);
-      return {
-        id: Math.floor(Math.random() * 1000) + 10,
-        ...restaurantData,
-        is_active: true,
-        created_at: new Date().toISOString()
-      };
-    }
+    const response = await api.post('/api/v1/restaurants', restaurantData);
+    return response.data;
   },
 
   getRestaurant: async (restaurantId) => {
-    try {
-      const response = await api.get(`/api/v1/restaurants/${restaurantId}`);
-      return response.data;
-    } catch (err) {
-      const found = DUMMY_RESTAURANTS.find(r => r.id === parseInt(restaurantId)) || DUMMY_RESTAURANTS[0];
-      return found;
-    }
+    const response = await api.get(`/api/v1/restaurants/${restaurantId}`);
+    return response.data;
   },
 
   updateRestaurant: async (restaurantId, updateData) => {
-    try {
-      const response = await api.patch(`/api/v1/restaurants/${restaurantId}`, updateData);
-      return response.data;
-    } catch (err) {
-      return { id: restaurantId, ...updateData };
-    }
+    const response = await api.patch(`/api/v1/restaurants/${restaurantId}`, updateData);
+    return response.data;
   },
 
   deleteRestaurant: async (restaurantId) => {
-    try {
-      const response = await api.delete(`/api/v1/restaurants/${restaurantId}`);
-      return response.data;
-    } catch (err) {
-      return { success: true };
-    }
+    const response = await api.delete(`/api/v1/restaurants/${restaurantId}`);
+    return response.data;
   },
 };
 
@@ -263,9 +223,8 @@ export const tableService = {
   },
 
   deleteTable: async (tableId, restaurantId = null) => {
-    const resId = restaurantId || localStorage.getItem('admin_selected_restaurant');
     const response = await api.delete(`/api/v1/tables/${tableId}`, {
-      params: resId ? { restaurant_id: resId } : {}
+      params: restaurantId ? { restaurant_id: restaurantId } : {}
     });
     return response.data;
   },
@@ -279,6 +238,21 @@ export const menuService = {
 
   getCategories: async (params = {}) => {
     const response = await api.get('/api/v1/menu/categories', { params });
+    return response.data;
+  },
+
+  createCategory: async (categoryData) => {
+    const response = await api.post('/api/v1/menu/categories', categoryData);
+    return response.data;
+  },
+
+  updateCategory: async (categoryId, categoryData) => {
+    const response = await api.patch(`/api/v1/menu/categories/${categoryId}`, categoryData);
+    return response.data;
+  },
+
+  deleteCategory: async (categoryId) => {
+    const response = await api.delete(`/api/v1/menu/categories/${categoryId}`);
     return response.data;
   },
 
@@ -352,29 +326,15 @@ export const inventoryService = {
     return response.data;
   },
 
-  scanInventory: async (formData) => {
-    try {
-      const token = localStorage.getItem('access_token');
-      const response = await fetch(`${API_BASE_URL}/api/v1/inventory/scan`, {
-        method: 'POST',
-        body: formData,
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
-      const data = await response.json();
-      if (!response.ok) {
-        const error = new Error('Scan failed');
-        error.response = { data };
-        throw error;
-      }
-      return data;
-    } catch (e) {
-      if (e.response) throw e;
-      const error = new Error('Network error during scan');
-      error.response = { data: { detail: e.message } };
-      throw error;
-    }
+  scanInventory: async (formData, restaurantId = null) => {
+    const params = restaurantId ? { restaurant_id: restaurantId } : {};
+    const response = await api.post('/api/v1/inventory/scan', formData, {
+      params,
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data;
   },
 
   bulkUpdateInventory: async (items) => {
@@ -392,46 +352,83 @@ export const managerService = {
   getManagers: async () => {
     try {
       const response = await api.get('/api/v1/managers');
-      if (Array.isArray(response.data) && response.data.length > 0) {
-        return response.data;
-      }
-      return [
-        { id: 1, name: 'Anand Sharma', email: 'manager@maitred.com', role: 'HOTEL_ADMIN', restaurant_id: 1, phone: '+91 98765 00001', is_active: true }
-      ];
+      return Array.isArray(response.data) ? response.data : [];
     } catch (err) {
-      console.warn('Backend unavailable, using dummy managers:', err);
-      return [
-        { id: 1, name: 'Anand Sharma', email: 'manager@maitred.com', role: 'HOTEL_ADMIN', restaurant_id: 1, phone: '+91 98765 00001', is_active: true }
-      ];
+      console.warn('Failed to fetch managers:', err);
+      return [];
     }
   },
 
   createManager: async (managerData) => {
-    try {
-      const response = await api.post('/api/v1/managers', managerData);
-      return response.data;
-    } catch (err) {
-      return { id: Math.floor(Math.random() * 1000) + 10, ...managerData, is_active: true };
-    }
+    const response = await api.post('/api/v1/managers', managerData);
+    return response.data;
   },
 
   updateManager: async (managerId, updateData) => {
-    try {
-      const response = await api.patch(`/api/v1/managers/${managerId}`, updateData);
-      return response.data;
-    } catch (err) {
-      return { id: managerId, ...updateData };
-    }
+    const response = await api.patch(`/api/v1/managers/${managerId}`, updateData);
+    return response.data;
   },
 
   deleteManager: async (managerId) => {
-    try {
-      const response = await api.delete(`/api/v1/managers/${managerId}`);
-      return response.data;
-    } catch (err) {
-      return { success: true };
-    }
+    const response = await api.delete(`/api/v1/managers/${managerId}`);
+    return response.data;
   },
+};
+
+export const cashierService = {
+  getCashiers: async (restaurantId = null) => {
+    const params = restaurantId && restaurantId !== 'ALL' ? { restaurant_id: restaurantId } : {};
+    const response = await api.get('/api/v1/cashiers', { params });
+    return Array.isArray(response.data) ? response.data : [];
+  },
+
+  createCashier: async (cashierData) => {
+    const response = await api.post('/api/v1/cashiers', cashierData);
+    return response.data;
+  },
+
+  updateCashier: async (cashierId, updateData) => {
+    const response = await api.patch(`/api/v1/cashiers/${cashierId}`, updateData);
+    return response.data;
+  },
+
+  resetPassword: async (cashierId, newPassword) => {
+    const response = await api.post(`/api/v1/cashiers/${cashierId}/reset-password`, {
+      password: newPassword,
+    });
+    return response.data;
+  },
+
+  deleteCashier: async (cashierId) => {
+    const response = await api.delete(`/api/v1/cashiers/${cashierId}`);
+    return response.data;
+  },
+};
+
+export const operationsService = {
+  // Expenses
+  getExpenses: async (params = {}) => (await api.get('/api/v1/expenses', { params })).data,
+  createExpense: async (data) => (await api.post('/api/v1/expenses', data)).data,
+  updateExpense: async (id, data) => (await api.patch(`/api/v1/expenses/${id}`, data)).data,
+  deleteExpense: async (id) => (await api.delete(`/api/v1/expenses/${id}`)).data,
+
+  // Taxes
+  getTaxes: async (params = {}) => (await api.get('/api/v1/taxes', { params })).data,
+  createTax: async (data) => (await api.post('/api/v1/taxes', data)).data,
+  updateTax: async (id, data) => (await api.patch(`/api/v1/taxes/${id}`, data)).data,
+  deleteTax: async (id) => (await api.delete(`/api/v1/taxes/${id}`)).data,
+
+  // Discounts
+  getDiscounts: async (params = {}) => (await api.get('/api/v1/discounts', { params })).data,
+  createDiscount: async (data) => (await api.post('/api/v1/discounts', data)).data,
+  updateDiscount: async (id, data) => (await api.patch(`/api/v1/discounts/${id}`, data)).data,
+  deleteDiscount: async (id) => (await api.delete(`/api/v1/discounts/${id}`)).data,
+  validateDiscount: async (data) => (await api.post('/api/v1/discounts/validate', data)).data,
+
+  // KOT & Refunds
+  getKots: async (params = {}) => (await api.get('/api/v1/kots', { params })).data,
+  getRefunds: async (params = {}) => (await api.get('/api/v1/refunds', { params })).data,
+  createRefund: async (data) => (await api.post('/api/v1/refunds', data)).data,
 };
 
 export const waiterService = {
@@ -439,12 +436,10 @@ export const waiterService = {
     try {
       const params = restaurantId && restaurantId !== 'ALL' ? { restaurant_id: restaurantId } : {};
       const response = await api.get('/api/v1/waiters', { params });
-      return response.data;
+      return Array.isArray(response.data) ? response.data : [];
     } catch (err) {
-      console.warn('Backend unavailable, using dummy waiters:', err);
-      return [
-        { id: 1, name: 'Karthik Raja', phone: '+91 98765 11111', is_approved: true, restaurant_id: 1, created_at: new Date().toISOString() }
-      ];
+      console.warn('Failed to fetch waiters:', err);
+      return [];
     }
   },
 

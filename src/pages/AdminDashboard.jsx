@@ -32,6 +32,7 @@ import VoiceWidget from '../components/VoiceWidget';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import MaitreDLogo from '../assets/maitred_logo.png';
 import DataManagement from '../components/DataManagement';
+import CashierManagement from '../components/CashierManagement';
 import { restaurantService, tableService, reportsService, managerService, waiterService } from '../services/api';
 import {
   BarChart,
@@ -139,6 +140,7 @@ const AdminDashboard = () => {
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'hotels', label: 'Hotels', icon: Building2 },
     { id: 'managers', label: 'Managers', icon: Users },
+    { id: 'cashiers', label: 'Cashiers', icon: UserCheck },
     {
       id: 'waiters',
       label: 'Waiters',
@@ -741,15 +743,17 @@ const AdminDashboard = () => {
           <h1>{activePage === 'dashboard' ? `${timeGreeting}! ${userRole}` :
             activePage === 'hotels' ? 'Hotels & Venues' :
               activePage === 'managers' ? 'Managers' :
-                activePage === 'waiters' ? 'Waiters & Staff' :
-                  activePage === 'reports' ? 'Reports' :
-                    activePage === 'data-management' ? 'Data Management' : 'Settings'}</h1>
+                activePage === 'cashiers' ? 'Cashiers' :
+                  activePage === 'waiters' ? 'Waiters & Staff' :
+                    activePage === 'reports' ? 'Reports' :
+                      activePage === 'data-management' ? 'Data Management' : 'Settings'}</h1>
           <p>{activePage === 'dashboard' ? 'Platform-wide overview' :
             activePage === 'hotels' ? `${hotels.length} Hotels Registered` :
               activePage === 'managers' ? 'Hotel managers & assignments' :
-                activePage === 'waiters' ? 'Floor staff, approval & hotel assignments' :
-                  activePage === 'reports' ? 'Performance insights' :
-                    activePage === 'data-management' ? 'Historical data cleanup & storage optimization' : 'Accounts & preferences'}</p>
+                activePage === 'cashiers' ? 'Restaurant-locked cashier POS logins' :
+                  activePage === 'waiters' ? 'Floor staff, approval & hotel assignments' :
+                    activePage === 'reports' ? 'Performance insights' :
+                      activePage === 'data-management' ? 'Historical data cleanup & storage optimization' : 'Accounts & preferences'}</p>
         </div>
 
         {/* Desktop Header */}
@@ -1712,6 +1716,12 @@ const AdminDashboard = () => {
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {activePage === 'cashiers' && (
+            <div className="admin-page-mobile-wrapper">
+              <CashierManagement restaurants={hotels} />
             </div>
           )}
 

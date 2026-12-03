@@ -235,6 +235,7 @@ const VoiceWidget = ({ onNavigate, onVoiceCommand }) => {
                 } else if (data.tool_name === 'trigger_logout') {
                   localStorage.removeItem('access_token');
                   localStorage.removeItem('user');
+                  localStorage.removeItem('admin_selected_restaurant');
                   sessionStorage.removeItem('voice_chat_history');
                   window.location.href = '/';
                 }

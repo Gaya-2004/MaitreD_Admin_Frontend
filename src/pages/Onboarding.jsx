@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { restaurantService, DUMMY_RESTAURANTS } from '../services/api';
 import { ChevronRight, AlertCircle, Loader, Eye, EyeOff } from 'lucide-react';
 import RestaurantBG from '../assets/restaurant_bg.png';
 import MaitreDLogo from '../assets/maitred_logo.png';
@@ -9,7 +8,7 @@ import MaitreDChef from '../assets/maitred_chef.png';
 
 const Onboarding = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated, login, signup } = useAuth();
+  const { user, isAuthenticated, login } = useAuth();
 
   useEffect(() => {
     if (isAuthenticated && user) {
@@ -26,23 +25,16 @@ const Onboarding = () => {
   // States
   const [step, setStep] = useState('role'); // 'role', 'auth'
   const [selectedRole, setSelectedRole] = useState(null);
-  const [authMode, setAuthMode] = useState('login'); // 'login', 'signup'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  // Form states
+  // Form states (never pre-fill default passwords or restaurant IDs)
   const [formData, setFormData] = useState({
-    name: 'MaitreD Manager',
-    email: 'manager@maitred.com',
-    password: 'password123',
-    confirmPassword: 'password123',
-    restaurant_id: 1,
-    restaurant_name: 'MaitreD Bistro',
+    email: '',
+    password: '',
   });
-  const [restaurants, setRestaurants] = useState(DUMMY_RESTAURANTS);
-  const [restaurantLoading, setRestaurantLoading] = useState(false);
 
   const roles = [
     {
@@ -73,46 +65,17 @@ const Onboarding = () => {
     setSelectedRole(roleId);
     setError('');
     setSuccessMessage('');
-    const defaultName = roleId === 'super_admin' ? 'Super Admin' : roleId === 'cashier' ? 'Cashier Staff' : 'MaitreD Manager';
-    const defaultEmail = roleId === 'super_admin' ? 'admin@maitred.com' : roleId === 'cashier' ? 'cashier@maitred.com' : 'manager@maitred.com';
     setFormData({
-      name: defaultName,
-      email: defaultEmail,
-      password: 'password123',
-      confirmPassword: 'password123',
-      restaurant_id: 1,
-      restaurant_name: 'MaitreD Bistro',
+      email: '',
+      password: '',
     });
-    setAuthMode('login');
     setStep('auth');
   };
-
-  useEffect(() => {
-    const fetchRestaurants = async () => {
-      if ((selectedRole !== 'hotel_manager' && selectedRole !== 'cashier') || step !== 'auth') {
-        return;
-      }
-
-      setRestaurantLoading(true);
-      try {
-        const data = await restaurantService.getPublicRestaurants();
-        setRestaurants(data && data.length > 0 ? data : DUMMY_RESTAURANTS);
-      } catch (err) {
-        console.warn('Failed to load restaurants, falling back to dummy MaitreD restaurants:', err);
-        setRestaurants(DUMMY_RESTAURANTS);
-      } finally {
-        setRestaurantLoading(false);
-      }
-    };
-
-    fetchRestaurants();
-  }, [selectedRole, step]);
 
   // Handle form changes
   const handleFormChange = (e) => {
     const { name, value } = e.target;
-    const parsedValue = name === 'restaurant_id' ? (value ? parseInt(value, 10) : 1) : value;
-    setFormData((prev) => ({ ...prev, [name]: parsedValue }));
+    setFormData((prev) => ({ ...prev, [name]: value }));
     setError('');
   };
 
@@ -137,7 +100,7 @@ const Onboarding = () => {
     else if (selectedRole === 'cashier') roleParam = 'CASHIER';
     setLoading(true);
     try {
-      await login(formData.email, formData.password, roleParam);
+      await login(formData.email.trim(), formData.password, roleParam);
       if (selectedRole === 'super_admin') {
         navigate('/admin-dashboard');
       } else if (selectedRole === 'cashier') {
@@ -154,72 +117,12 @@ const Onboarding = () => {
     }
   };
 
-  // Handle signup
-  const handleSignup = async (e) => {
-    e.preventDefault();
-    setError('');
-
-    if (!formData.name || !formData.email || !formData.password || !formData.confirmPassword) {
-      setError('Please fill in all fields');
-      return;
-    }
-
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match');
-      return;
-    }
-
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters');
-      return;
-    }
-
-    if (!selectedRole) {
-      setError('Please select a role before signing up.');
-      return;
-    }
-
-    let roleParam = 'HOTEL_ADMIN';
-    if (selectedRole === 'super_admin') roleParam = 'SUPER_ADMIN';
-    else if (selectedRole === 'cashier') roleParam = 'CASHIER';
-
-    if ((roleParam === 'HOTEL_ADMIN' || roleParam === 'CASHIER') && !formData.restaurant_id) {
-      setError(`Please select a restaurant for the ${selectedRole.replace('_', ' ')} account.`);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      await signup(
-        formData.name,
-        formData.email,
-        formData.password,
-        roleParam,
-        (roleParam === 'HOTEL_ADMIN' || roleParam === 'CASHIER') ? (formData.restaurant_id || 1) : null
-      );
-      setSuccessMessage('Signup completed successfully! You can now log in.');
-      setError('');
-      setAuthMode('login');
-      setFormData((prev) => ({
-        ...prev,
-        password: 'password123',
-        confirmPassword: 'password123',
-      }));
-    } catch (err) {
-      console.error('Signup server error:', err);
-      const errorMsg = err.response?.data?.detail || err.message || 'Signup failed. Please try again.';
-      setError(errorMsg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // Handle back to role selection
   const handleBack = () => {
     setStep('role');
     setSelectedRole(null);
     setError('');
-    setFormData({ name: '', email: '', password: '', confirmPassword: '' });
+    setFormData({ email: '', password: '' });
   };
 
   // ========== ROLE SELECTION STEP ==========
@@ -464,68 +367,10 @@ const Onboarding = () => {
           </div>
         )}
 
-        {/* Tabs for Login/Signup */}
-        <div
-          style={{
-            display: 'flex',
-            gap: '10px',
-            marginBottom: '24px',
-            borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
-            paddingBottom: '12px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('login');
-              setError('');
-              setSuccessMessage('');
-            }}
-            style={{
-              flex: 1,
-              padding: '12px',
-              background: authMode === 'login' ? 'rgba(223, 155, 52, 0.15)' : 'transparent',
-              border: 'none',
-              borderBottom: authMode === 'login' ? '2px solid #DF9B34' : 'none',
-              color: authMode === 'login' ? '#DF9B34' : 'var(--text-secondary)',
-              cursor: 'pointer',
-              fontSize: '14px',
-              fontWeight: '600',
-              borderRadius: '8px 8px 0 0',
-              transition: 'all 0.3s ease',
-            }}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMode('signup');
-              setError('');
-              setSuccessMessage('');
-            }}
-            style={{
-              flex: 1,
-              padding: '12px',
-              background: authMode === 'signup' ? 'rgba(223, 155, 52, 0.15)' : 'transparent',
-              border: 'none',
-              borderBottom: authMode === 'signup' ? '2px solid #DF9B34' : 'none',
-              color: authMode === 'signup' ? '#DF9B34' : 'var(--text-secondary)',
-              cursor: 'pointer',
-              fontSize: '14px',
-              fontWeight: '600',
-              borderRadius: '8px 8px 0 0',
-              transition: 'all 0.3s ease',
-            }}
-          >
-            Sign Up
-          </button>
-        </div>
-
-        {/* Auth Form */}
+        {/* Auth Form (Sign In Only - accounts provisioned by Administrator) */}
         <form
           className="auth-form"
-          onSubmit={authMode === 'login' ? handleLogin : handleSignup}
+          onSubmit={handleLogin}
           style={{
             background: 'rgba(22, 22, 26, 0.85)',
             backdropFilter: 'blur(16px)',
@@ -536,28 +381,6 @@ const Onboarding = () => {
             marginBottom: '16px',
           }}
         >
-          {/* Name Field - Only for Signup */}
-          {authMode === 'signup' && (
-            <div className="form-group" style={{ marginBottom: '18px' }}>
-              <label className="form-label" style={{ color: '#d0d4e4', fontSize: '13px', fontWeight: '600' }}>Full Name</label>
-              <input
-                type="text"
-                name="name"
-                className="form-input"
-                placeholder="Enter your full name"
-                value={formData.name}
-                onChange={handleFormChange}
-                disabled={loading}
-                style={{
-                  background: 'rgba(10, 10, 14, 0.65)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                }}
-              />
-            </div>
-          )}
-
           {/* Email Field */}
           <div className="form-group" style={{ marginBottom: '18px' }}>
             <label className="form-label" style={{ color: '#d0d4e4', fontSize: '13px', fontWeight: '600' }}>Email Address</label>
@@ -565,7 +388,7 @@ const Onboarding = () => {
               type="email"
               name="email"
               className="form-input"
-              placeholder="Enter your email"
+              placeholder="Enter your assigned login email"
               value={formData.email}
               onChange={handleFormChange}
               disabled={loading}
@@ -577,39 +400,6 @@ const Onboarding = () => {
               }}
             />
           </div>
-
-          {/* Restaurant Selection */}
-          {(selectedRole === 'hotel_manager' || selectedRole === 'cashier') && (
-            <div className="form-group" style={{ marginBottom: '18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <label className="form-label" style={{ color: '#d0d4e4', fontSize: '13px', fontWeight: '600', margin: 0 }}>
-                  Restaurant Name
-                </label>
-                <span style={{ fontSize: '11px', color: '#DF9B34', fontWeight: '600' }}>
-                  Default: MaitreD Bistro
-                </span>
-              </div>
-              <select
-                name="restaurant_id"
-                className="form-input"
-                value={formData.restaurant_id || 1}
-                onChange={handleFormChange}
-                disabled={loading}
-                style={{
-                  background: 'rgba(10, 10, 14, 0.85)',
-                  border: '1px solid rgba(223, 155, 52, 0.35)',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                }}
-              >
-                {restaurants.map((restaurant) => (
-                  <option key={restaurant.id} value={restaurant.id}>
-                    {restaurant.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
 
           {/* Password Field */}
           <div className="form-group" style={{ marginBottom: '22px' }}>
@@ -650,28 +440,6 @@ const Onboarding = () => {
             </div>
           </div>
 
-          {/* Confirm Password */}
-          {authMode === 'signup' && (
-            <div className="form-group" style={{ marginBottom: '22px' }}>
-              <label className="form-label" style={{ color: '#d0d4e4', fontSize: '13px', fontWeight: '600' }}>Confirm Password</label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                name="confirmPassword"
-                className="form-input"
-                placeholder="Confirm your password"
-                value={formData.confirmPassword}
-                onChange={handleFormChange}
-                disabled={loading}
-                style={{
-                  background: 'rgba(10, 10, 14, 0.65)',
-                  border: '1px solid rgba(255, 255, 255, 0.12)',
-                  borderRadius: '10px',
-                  color: '#ffffff',
-                }}
-              />
-            </div>
-          )}
-
           {/* Submit Button */}
           <button
             type="submit"
@@ -694,12 +462,15 @@ const Onboarding = () => {
             {loading ? (
               <>
                 <Loader size={18} className="spinner" />
-                <span>{authMode === 'login' ? 'Signing in...' : 'Creating account...'}</span>
+                <span>Signing in...</span>
               </>
             ) : (
-              <span>{authMode === 'login' ? 'Sign In' : 'Create Account'}</span>
+              <span>Sign In</span>
             )}
           </button>
+          <p style={{ marginTop: '14px', fontSize: '12px', color: '#9ea2b0', textAlign: 'center', marginBottom: 0 }}>
+            Restaurant assignment is automatically linked to your account. Contact your Administrator to create or reset staff credentials.
+          </p>
         </form>
 
         {/* Back Button */}

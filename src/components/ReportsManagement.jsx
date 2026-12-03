@@ -27,25 +27,32 @@ import {
   ResponsiveContainer
 } from 'recharts';
 
-const ReportsManagement = () => {
+const ReportsManagement = ({ restaurantId = null }) => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [period, setPeriod] = useState('weekly');
   const [reportPrintType, setReportPrintType] = useState(null);
   const [activeSalesReport, setActiveSalesReport] = useState(null); // 'mobile' | 'cashier' | 'total'
 
   useEffect(() => {
+    let active = true;
     const fetchReports = async () => {
+      setLoading(true);
+      setData(null);
       try {
-        const result = await reportsService.getReports();
-        setData(result);
+        const params = { period };
+        if (restaurantId) params.restaurant_id = restaurantId;
+        const result = await reportsService.getReports(params);
+        if (active) setData(result);
       } catch (err) {
         console.error("Failed to fetch reports", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     fetchReports();
-  }, []);
+    return () => { active = false; };
+  }, [restaurantId, period]);
 
   if (loading) {
     return (
@@ -64,44 +71,68 @@ const ReportsManagement = () => {
     );
   }
 
-  const { summary, chart_data, payment_methods, top_items, order_breakdown, total_orders } = data;
+  const {
+    summary,
+    chart_data,
+    payment_methods,
+    top_items,
+    order_breakdown,
+    total_orders,
+    category_sales = [],
+    cancelled_orders_count = 0,
+    cancelled_amount = 0,
+    refunds_count = 0,
+    refunds_amount = 0,
+    expenses_total = 0,
+    tax_collected = 0,
+    net_profit = 0,
+  } = data;
 
   const statCards = [
     {
       title: "Today's Revenue",
-      value: `₹${summary.today_revenue.value.toLocaleString()}`,
-      change: summary.today_revenue.change,
+      value: `₹${(summary.today_revenue?.value || 0).toLocaleString()}`,
+      change: summary.today_revenue?.change || '0%',
       icon: IndianRupee,
       bgColor: '#ff6b35',
       lightBg: 'rgba(255, 107, 53, 0.1)',
-      positive: summary.today_revenue.change.startsWith('+')
+      positive: (summary.today_revenue?.change || '').startsWith('+')
     },
     {
       title: "Weekly Revenue",
-      value: `₹${summary.weekly_revenue.value.toLocaleString()}`,
-      change: summary.weekly_revenue.change,
+      value: `₹${(summary.weekly_revenue?.value || 0).toLocaleString()}`,
+      change: summary.weekly_revenue?.change || '0%',
       icon: IndianRupee,
       bgColor: '#2d7a4a',
       lightBg: 'rgba(45, 122, 74, 0.1)',
-      positive: summary.weekly_revenue.change.startsWith('+')
+      positive: (summary.weekly_revenue?.change || '').startsWith('+')
     },
     {
       title: "Monthly Revenue",
-      value: `₹${summary.monthly_revenue.value.toLocaleString()}`,
-      change: summary.monthly_revenue.change,
+      value: `₹${(summary.monthly_revenue?.value || 0).toLocaleString()}`,
+      change: summary.monthly_revenue?.change || '0%',
       icon: IndianRupee,
       bgColor: '#ffaa71',
       lightBg: 'rgba(255, 170, 113, 0.1)',
-      positive: summary.monthly_revenue.change.startsWith('+')
+      positive: (summary.monthly_revenue?.change || '').startsWith('+')
+    },
+    {
+      title: "Yearly Revenue",
+      value: `₹${(summary.yearly_revenue?.value || 0).toLocaleString()}`,
+      change: summary.yearly_revenue?.change || 'YTD',
+      icon: IndianRupee,
+      bgColor: '#4f46e5',
+      lightBg: 'rgba(79, 70, 229, 0.1)',
+      positive: true
     },
     {
       title: "Avg. Order Value",
-      value: `₹${Math.round(summary.avg_order_value.value).toLocaleString()}`,
-      change: summary.avg_order_value.change,
+      value: `₹${Math.round(summary.avg_order_value?.value || 0).toLocaleString()}`,
+      change: summary.avg_order_value?.change || '0%',
       icon: IndianRupee,
       bgColor: '#8fceaa',
       lightBg: 'rgba(143, 206, 170, 0.1)',
-      positive: summary.avg_order_value.change.startsWith('+')
+      positive: (summary.avg_order_value?.change || '').startsWith('+')
     }
   ];
 
@@ -142,13 +173,36 @@ const ReportsManagement = () => {
 
   return (
     <div className="page-container admin-page-mobile-wrapper" style={{ maxWidth: '1400px', margin: '0 auto' }}>
-      <div className="desktop-only" style={{ marginBottom: '24px' }}>
-        <h1 style={{ fontSize: '24px', fontWeight: '700', marginBottom: '4px', color: 'black' }}>
-          Reports & Analytics
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>
-          Your restaurant performance insights
-        </p>
+      <div className="desktop-only" style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h1 style={{ fontSize: '24px', fontWeight: '700', marginBottom: '4px', color: 'black' }}>
+            Reports & Analytics {summary?.restaurant_name ? `· ${summary.restaurant_name}` : ''}
+          </h1>
+          <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>
+            Restaurant-isolated sales, taxes, expenses & profit analytics
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', background: '#f1f5f9', padding: '4px', borderRadius: '10px' }}>
+          {['daily', 'weekly', 'monthly', 'yearly'].map((p) => (
+            <button
+              key={p}
+              onClick={() => setPeriod(p)}
+              style={{
+                padding: '6px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                background: period === p ? '#DF9B34' : 'transparent',
+                color: period === p ? '#1A1918' : '#475569',
+                fontWeight: 700,
+                fontSize: '12px',
+                textTransform: 'capitalize',
+                cursor: 'pointer',
+              }}
+            >
+              {p}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Top Stat Cards */}
@@ -490,10 +544,55 @@ const ReportsManagement = () => {
               justifyContent: 'space-between',
               alignItems: 'center'
             }}>
-              <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Total Orders per Today</span>
+              <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Total Orders Today</span>
               <span style={{ fontSize: '24px', fontWeight: '700', color: '#ff6b35' }}>{total_orders}</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Profit, Expenses, Tax, Refunds, Cancelled & Category Sales */}
+      <div className="grid-responsive-2" style={{ marginTop: '24px', gap: '24px' }}>
+        <div style={{ background: 'var(--surface)', borderRadius: '12px', padding: '24px', border: '1px solid var(--border)' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '16px' }}>Financial & Operational Breakdown ({period})</h2>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+            <div style={{ padding: '12px', borderRadius: '10px', background: '#f8fafc' }}>
+              <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 700 }}>TAX COLLECTED</div>
+              <div style={{ fontSize: '18px', fontWeight: 700, marginTop: '4px' }}>₹{Number(tax_collected || 0).toLocaleString()}</div>
+            </div>
+            <div style={{ padding: '12px', borderRadius: '10px', background: '#fef2f2' }}>
+              <div style={{ fontSize: '11px', color: '#991b1b', fontWeight: 700 }}>EXPENSES</div>
+              <div style={{ fontSize: '18px', fontWeight: 700, marginTop: '4px', color: '#b91c1c' }}>₹{Number(expenses_total || 0).toLocaleString()}</div>
+            </div>
+            <div style={{ padding: '12px', borderRadius: '10px', background: '#fff7ed' }}>
+              <div style={{ fontSize: '11px', color: '#9a3412', fontWeight: 700 }}>CANCELLED ({cancelled_orders_count})</div>
+              <div style={{ fontSize: '18px', fontWeight: 700, marginTop: '4px', color: '#c2410c' }}>₹{Number(cancelled_amount || 0).toLocaleString()}</div>
+            </div>
+            <div style={{ padding: '12px', borderRadius: '10px', background: '#fffbeb' }}>
+              <div style={{ fontSize: '11px', color: '#92400e', fontWeight: 700 }}>REFUNDS ({refunds_count})</div>
+              <div style={{ fontSize: '18px', fontWeight: 700, marginTop: '4px', color: '#b45309' }}>₹{Number(refunds_amount || 0).toLocaleString()}</div>
+            </div>
+          </div>
+          <div style={{ marginTop: '14px', padding: '14px', borderRadius: '10px', background: '#ecfdf5', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 700, color: '#065f46', fontSize: '14px' }}>Net Profit (Revenue - Expenses - Refunds)</span>
+            <span style={{ fontWeight: 800, color: '#047857', fontSize: '20px' }}>₹{Number(net_profit || 0).toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div style={{ background: 'var(--surface)', borderRadius: '12px', padding: '24px', border: '1px solid var(--border)' }}>
+          <h2 style={{ fontSize: '16px', fontWeight: '600', marginBottom: '16px' }}>Category-Wise Sales</h2>
+          {category_sales.length === 0 ? (
+            <p style={{ color: 'var(--text-secondary)', fontSize: '14px' }}>No category sales recorded in this period.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {category_sales.slice(0, 8).map((cat, idx) => (
+                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
+                  <span style={{ fontWeight: 600 }}>{cat.name} ({cat.qty} qty)</span>
+                  <span style={{ fontWeight: 700 }}>₹{Number(cat.revenue || 0).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

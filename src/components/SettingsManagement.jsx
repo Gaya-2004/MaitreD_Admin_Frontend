@@ -11,9 +11,9 @@ import {
 } from 'lucide-react';
 import { restaurantService, authService } from '../services/api';
 
-const SettingsManagement = () => {
+const SettingsManagement = ({ restaurantId: propRestaurantId = null }) => {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState({
@@ -33,41 +33,51 @@ const SettingsManagement = () => {
     packaging_charge: 10.0
   });
 
-  const [restaurantId, setRestaurantId] = useState(null);
+  const currentUser = user || authService.getCurrentUser();
+  const isSuperAdmin = currentUser?.role === 'SUPER_ADMIN';
+  const effectiveRestaurantId = isSuperAdmin
+    ? (propRestaurantId || (localStorage.getItem('admin_selected_restaurant') ? parseInt(localStorage.getItem('admin_selected_restaurant'), 10) : null))
+    : (currentUser?.restaurant_id || null);
+
+  const [restaurantId, setRestaurantId] = useState(effectiveRestaurantId);
 
   useEffect(() => {
+    let active = true;
     const fetchSettings = async () => {
+      if (!effectiveRestaurantId) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setRestaurantId(effectiveRestaurantId);
       try {
-        const user = authService.getCurrentUser();
-        if (user && user.restaurant_id) {
-          setRestaurantId(user.restaurant_id);
-          const data = await restaurantService.getRestaurant(user.restaurant_id);
-
-          setSettings({
-            name: data.name || '',
-            phone: data.phone || '',
-            address: data.address || '',
-            gst_number: data.gst_number || '',
-            opening_time: data.opening_time || '07:00',
-            closing_time: data.closing_time || '22:00',
-            order_notifications: data.order_notifications !== undefined ? data.order_notifications : 1,
-            low_stock_alerts: data.low_stock_alerts !== undefined ? data.low_stock_alerts : 1,
-            daily_email_reports: data.daily_email_reports !== undefined ? data.daily_email_reports : 1,
-            auto_print_bills: data.auto_print_bills !== undefined ? data.auto_print_bills : 1,
-            print_kot: data.print_kot !== undefined ? data.print_kot : 0,
-            tax_rate: data.tax_rate !== undefined ? data.tax_rate : 5.0,
-            service_charge: data.service_charge !== undefined ? data.service_charge : 0.0,
-            packaging_charge: data.packaging_charge !== undefined ? data.packaging_charge : 10.0
-          });
-        }
+        const data = await restaurantService.getRestaurant(effectiveRestaurantId);
+        if (!active) return;
+        setSettings({
+          name: data.name || '',
+          phone: data.phone || '',
+          address: data.address || '',
+          gst_number: data.gst_number || '',
+          opening_time: data.opening_time || '07:00',
+          closing_time: data.closing_time || '22:00',
+          order_notifications: data.order_notifications !== undefined ? data.order_notifications : 1,
+          low_stock_alerts: data.low_stock_alerts !== undefined ? data.low_stock_alerts : 1,
+          daily_email_reports: data.daily_email_reports !== undefined ? data.daily_email_reports : 1,
+          auto_print_bills: data.auto_print_bills !== undefined ? data.auto_print_bills : 1,
+          print_kot: data.print_kot !== undefined ? data.print_kot : 0,
+          tax_rate: data.tax_rate !== undefined ? data.tax_rate : 5.0,
+          service_charge: data.service_charge !== undefined ? data.service_charge : 0.0,
+          packaging_charge: data.packaging_charge !== undefined ? data.packaging_charge : 10.0
+        });
       } catch (err) {
         console.error("Failed to load restaurant settings", err);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
     fetchSettings();
-  }, []);
+    return () => { active = false; };
+  }, [effectiveRestaurantId]);
 
   const handleSave = async () => {
     if (!restaurantId) return;
@@ -252,11 +262,11 @@ const SettingsManagement = () => {
           <div style={{ background: 'white', padding: '24px', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid #eee', boxShadow: '0 4px 12px rgba(0,0,0,0.02)' }}>
             <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
               <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'linear-gradient(135deg, #DF9B34 0%, #C58326 100%)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '20px', fontWeight: 'bold', boxShadow: '0 2px 8px rgba(223, 155, 52, 0.3)' }}>
-                AS
+                {(currentUser?.name || 'M').slice(0, 2).toUpperCase()}
               </div>
               <div>
-                <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: '700' }}>Anand Sharma</h3>
-                <p style={{ margin: 0, fontSize: '12px', color: '#888' }}>Manager - {settings.name || 'MaitreD Bistro'}</p>
+                <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: '700' }}>{currentUser?.name || 'Manager'}</h3>
+                <p style={{ margin: 0, fontSize: '12px', color: '#888' }}>{settings.name || `Restaurant #${effectiveRestaurantId || ''}`}</p>
               </div>
             </div>
             <button 
@@ -280,7 +290,7 @@ const SettingsManagement = () => {
               <div style={{ padding: '16px', borderBottom: '1px solid #eee', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div style={{ display: 'flex', flexDirection: 'column' }}>
                   <span style={{ fontSize: '11px', color: '#888', marginBottom: '4px' }}>Email</span>
-                  <span style={{ fontSize: '14px', fontWeight: '500', color: '#111' }}>contact@maitred.com</span>
+                  <span style={{ fontSize: '14px', fontWeight: '500', color: '#111' }}>{currentUser?.email || '-'}</span>
                 </div>
               </div>
               <div style={{ padding: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

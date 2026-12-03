@@ -30,7 +30,7 @@ function App() {
                 <Route
                   path="/admin-dashboard"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
                       <AdminDashboard />
                     </ProtectedRoute>
                   }
@@ -39,7 +39,7 @@ function App() {
                 <Route
                   path="/manager-dashboard/:hotelId?"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'HOTEL_ADMIN', 'MANAGER', 'ADMIN']}>
                       <HotelManagerDashboard />
                     </ProtectedRoute>
                   }
@@ -48,7 +48,7 @@ function App() {
                 <Route
                   path="/cashier-dashboard"
                   element={
-                    <ProtectedRoute>
+                    <ProtectedRoute allowedRoles={['CASHIER', 'HOTEL_ADMIN', 'MANAGER', 'ADMIN', 'SUPER_ADMIN']}>
                       <CashierDashboard />
                     </ProtectedRoute>
                   }

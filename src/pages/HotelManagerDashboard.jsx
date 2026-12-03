@@ -21,10 +21,13 @@ import {
   CalendarDays,
   Smartphone,
   Database,
+  Receipt,
+  Building2,
+  ArrowLeft,
 } from 'lucide-react';
 import MaitreDLogo from '../assets/maitred_logo.png';
 import ChefMascot from '../assets/chef_mascot.png';
-import { orderService, inventoryService, menuService, tableService, reportsService } from '../services/api';
+import { orderService, inventoryService, menuService, tableService, reportsService, restaurantService } from '../services/api';
 import MenuManagement from '../components/MenuManagement';
 import OrdersManagement from '../components/OrdersManagement';
 import CateringMenuManagement from '../components/CateringMenuManagement';
@@ -39,6 +42,8 @@ import ReportsManagement from '../components/ReportsManagement';
 import SettingsManagement from '../components/SettingsManagement';
 import ConsumptionReports from '../components/ConsumptionReports';
 import DataManagement from '../components/DataManagement';
+import CashierManagement from '../components/CashierManagement';
+import RestaurantOperations from '../components/RestaurantOperations';
 import VoiceWidget from '../components/VoiceWidget';
 import { getTimeBasedGreeting, getUserRoleTitle } from '../utils/greeting';
 
@@ -52,28 +57,52 @@ const HotelManagerDashboard = () => {
 
   const userRole = getUserRoleTitle(user);
   const timeGreeting = getTimeBasedGreeting();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [allRestaurants, setAllRestaurants] = useState([]);
 
-  // Synchronously ensure admin_selected_restaurant matches URL hotelId before child requests fire
-  if (hotelId && !isNaN(hotelId)) {
-    localStorage.setItem('admin_selected_restaurant', String(hotelId));
+  // Resolve effective restaurant ID:
+  // - SUPER_ADMIN: URL :hotelId or admin_selected_restaurant
+  // - Non-SUPER_ADMIN (HOTEL_ADMIN/MANAGER): strictly locked to user.restaurant_id
+  const effectiveHotelId = isSuperAdmin
+    ? (hotelId && !isNaN(hotelId)
+        ? String(hotelId)
+        : localStorage.getItem('admin_selected_restaurant'))
+    : (user?.restaurant_id ? String(user.restaurant_id) : null);
+
+  // Synchronously ensure admin_selected_restaurant matches SUPER_ADMIN selection before child requests fire
+  if (isSuperAdmin && effectiveHotelId) {
+    localStorage.setItem('admin_selected_restaurant', String(effectiveHotelId));
+  } else if (!isSuperAdmin) {
+    localStorage.removeItem('admin_selected_restaurant');
   }
 
   useEffect(() => {
     if (hotelId === 'consumption') {
       setActivePage('consumption');
       navigate('/manager-dashboard', { replace: true });
+      return;
+    }
+    if (!isSuperAdmin) {
+      localStorage.removeItem('admin_selected_restaurant');
+      if (hotelId && user?.restaurant_id && String(hotelId) !== String(user.restaurant_id)) {
+        navigate('/manager-dashboard', { replace: true });
+      }
     } else if (hotelId && !isNaN(hotelId)) {
       localStorage.setItem('admin_selected_restaurant', String(hotelId));
-    } else if (user?.role !== 'SUPER_ADMIN') {
-      // Managers are pinned to their own hotel server-side; clear any stale selection.
-      localStorage.removeItem('admin_selected_restaurant');
     }
-  }, [hotelId, navigate, user]);
+  }, [hotelId, navigate, user, isSuperAdmin]);
+
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    restaurantService
+      .getAdminRestaurants()
+      .then((list) => setAllRestaurants(Array.isArray(list) ? list : []))
+      .catch(() => setAllRestaurants([]));
+  }, [isSuperAdmin]);
 
   useEffect(() => {
     return () => {
-      // Do not clear restaurant context if super admin to keep state across subpages
-      if (user?.role !== 'SUPER_ADMIN' && localStorage.getItem('user_role') !== 'SUPER_ADMIN') {
+      if (user?.role !== 'SUPER_ADMIN') {
         localStorage.removeItem('admin_selected_restaurant');
       }
     };
@@ -87,6 +116,28 @@ const HotelManagerDashboard = () => {
   const [menuItems, setMenuItems] = useState([]);
   const [tables, setTables] = useState([]);
   const [reports, setReports] = useState(null);
+
+  // Clear stale restaurant data immediately when switching restaurants
+  useEffect(() => {
+    setOrders([]);
+    setInventory([]);
+    setMenuItems([]);
+    setTables([]);
+    setReports(null);
+    setOrdersLoading(true);
+    setInventoryLoading(true);
+  }, [effectiveHotelId]);
+
+  const handleRestaurantSwitch = (newId) => {
+    if (!isSuperAdmin || !newId) return;
+    localStorage.setItem('admin_selected_restaurant', String(newId));
+    setOrders([]);
+    setInventory([]);
+    setMenuItems([]);
+    setTables([]);
+    setReports(null);
+    navigate(`/manager-dashboard/${newId}`);
+  };
 
   // Scroll to top when tab changes
   useEffect(() => {
@@ -121,17 +172,20 @@ const HotelManagerDashboard = () => {
 
   useEffect(() => {
     if (activePage !== 'dashboard') return;
+    let active = true;
 
     const fetchDashboardData = async () => {
       try {
+        const ridParams = effectiveHotelId ? { restaurant_id: effectiveHotelId } : {};
         const [ordersData, inventoryData, menuData, tablesData, reportsData] = await Promise.all([
-          orderService.getLiveOrders().catch(() => []),
-          inventoryService.getInventory().catch(() => []),
-          menuService.getItems().catch(() => []),
-          tableService.getTables().catch(() => []),
-          reportsService.getReports().catch(() => null),
+          orderService.getLiveOrders(ridParams).catch(() => []),
+          inventoryService.getInventory(ridParams).catch(() => []),
+          menuService.getItems(ridParams).catch(() => []),
+          tableService.getTables(ridParams).catch(() => []),
+          reportsService.getReports(ridParams).catch(() => null),
         ]);
 
+        if (!active) return;
         setOrders(ordersData);
         setInventory(inventoryData);
         setMenuItems(menuData);
@@ -140,13 +194,16 @@ const HotelManagerDashboard = () => {
       } catch (err) {
         console.error('Error fetching dashboard data:', err);
       } finally {
-        setOrdersLoading(false);
-        setInventoryLoading(false);
+        if (active) {
+          setOrdersLoading(false);
+          setInventoryLoading(false);
+        }
       }
     };
 
     fetchDashboardData();
-  }, [activePage]);
+    return () => { active = false; };
+  }, [activePage, effectiveHotelId]);
 
   const handleLogout = async () => {
     await logout();
@@ -165,6 +222,8 @@ const HotelManagerDashboard = () => {
     { id: 'tables', label: 'Tables & QR', icon: Table2 },
     { id: 'inventory', label: 'Inventory', icon: Package },
     { id: 'payments', label: 'Payments', icon: CreditCard },
+    { id: 'expenses_taxes', label: 'Expenses & Taxes', icon: Receipt },
+    { id: 'cashiers', label: 'Cashiers', icon: Users },
     { id: 'reports', label: 'Reports', icon: TrendingUp },
     { id: 'data_management', label: 'Data Management', icon: Database },
     { id: 'settings', label: 'Settings', icon: Settings },
@@ -285,7 +344,7 @@ const HotelManagerDashboard = () => {
                   {timeGreeting}!
                 </h2>
                 <p style={{ margin: 0, fontSize: '13px', color: '#999', fontWeight: '500' }}>
-                  {userRole} · {reports?.summary?.restaurant_name || 'MaitreD Bistro'}
+                  {userRole} · {reports?.summary?.restaurant_name || user?.restaurant_name || `Restaurant #${effectiveHotelId || ''}`}
                 </p>
               </div>
               <span style={{ padding: '6px 12px', background: 'rgba(223, 155, 52, 0.15)', color: '#DF9B34', borderRadius: '16px', fontSize: '12px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -431,11 +490,53 @@ const HotelManagerDashboard = () => {
             </button>
             <div className="admin-header-title">
               <h1>{timeGreeting}! {userRole}</h1>
-              <p>Here's what's happening at your restaurant today</p>
+              <p>
+                {reports?.summary?.restaurant_name || user?.restaurant_name || (effectiveHotelId ? `Restaurant #${effectiveHotelId}` : 'Restaurant Dashboard')}
+              </p>
             </div>
           </div>
-          <div className="status-pill">
-            ✓ All systems operational
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+            {isSuperAdmin && (
+              <>
+                <button
+                  onClick={() => navigate('/admin-dashboard')}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid #e5e7eb',
+                    background: '#fff',
+                    color: '#374151',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ArrowLeft size={14} /> All Hotels
+                </button>
+                {allRestaurants.length > 0 && (
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#fff', border: '1px solid #DF9B34', borderRadius: '10px', padding: '6px 10px' }}>
+                    <Building2 size={14} color="#DF9B34" />
+                    <select
+                      value={effectiveHotelId || ''}
+                      onChange={(e) => handleRestaurantSwitch(e.target.value)}
+                      style={{ border: 'none', outline: 'none', fontSize: '13px', fontWeight: 700, color: '#111827', background: 'transparent', cursor: 'pointer' }}
+                    >
+                      {allRestaurants.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="status-pill">
+              ✓ All systems operational
+            </div>
           </div>
         </div>
 
@@ -562,59 +663,71 @@ const HotelManagerDashboard = () => {
           )}
 
           {activePage === 'menu' && (
-            <MenuManagement key={hotelId || 'default'} />
+            <MenuManagement key={`menu-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'catering_menu' && (
-            <CateringMenuManagement />
+            <CateringMenuManagement key={`catering-menu-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'catering_orders' && (
-            <CateringOrdersManagement />
+            <CateringOrdersManagement key={`catering-orders-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'cashier_sales' && (
-            <CashierSalesReport onBack={() => setActivePage('dashboard')} />
+            <CashierSalesReport key={`cashier-sales-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} onBack={() => setActivePage('dashboard')} />
           )}
 
           {activePage === 'mobile_sales' && (
-            <MobileAppSalesReport onBack={() => setActivePage('dashboard')} />
+            <MobileAppSalesReport key={`mobile-sales-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} onBack={() => setActivePage('dashboard')} />
           )}
 
           {activePage === 'total_sales' && (
-            <TotalSalesReport onBack={() => setActivePage('dashboard')} />
+            <TotalSalesReport key={`total-sales-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} onBack={() => setActivePage('dashboard')} />
           )}
 
           {activePage === 'orders' && (
-            <OrdersManagement />
+            <OrdersManagement key={`orders-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'tables' && (
-            <TableManagement />
+            <TableManagement key={`tables-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'inventory' && (
-            <InventoryManagement />
+            <InventoryManagement key={`inventory-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'consumption' && (
-            <ConsumptionReports />
+            <ConsumptionReports key={`consumption-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'payments' && (
-            <PaymentManagement />
+            <PaymentManagement key={`payments-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
+          )}
+
+          {activePage === 'expenses_taxes' && (
+            <div className="admin-page-mobile-wrapper">
+              <RestaurantOperations key={`ops-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
+            </div>
+          )}
+
+          {activePage === 'cashiers' && (
+            <div className="admin-page-mobile-wrapper">
+              <CashierManagement key={`cashiers-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
+            </div>
           )}
 
           {activePage === 'reports' && (
-            <ReportsManagement />
+            <ReportsManagement key={`reports-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'data_management' && (
-            <DataManagement />
+            <DataManagement key={`data-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
 
           {activePage === 'settings' && (
-            <SettingsManagement />
+            <SettingsManagement key={`settings-${effectiveHotelId || 'self'}`} restaurantId={effectiveHotelId ? parseInt(effectiveHotelId, 10) : null} />
           )}
         </div>
       </div>

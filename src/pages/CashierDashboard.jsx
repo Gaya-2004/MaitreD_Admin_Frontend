@@ -159,9 +159,9 @@ function CashierDashboard() {
           </head>
           <body>
             <div class="header">
-              <h1>${(data.restaurant && data.restaurant.name) || 'MAITRED GOURMET BISTRO'}</h1>
-              <p>${(data.restaurant && data.restaurant.address) || 'MUGALIVAKKAM, CHENNAI'}</p>
-              <p>PH:${(data.restaurant && data.restaurant.phone) || '9597066563'} GSTIN: ${(data.restaurant && data.restaurant.gstin) || '33ADLPV4810B3ZQ'}</p>
+              <h1>${(data.restaurant && data.restaurant.name) || restaurantData?.name || 'Restaurant POS'}</h1>
+              <p>${(data.restaurant && data.restaurant.address) || restaurantData?.address || ''}</p>
+              <p>${(data.restaurant?.phone || restaurantData?.phone) ? `PH:${data.restaurant?.phone || restaurantData?.phone} ` : ''}${(data.restaurant?.gstin || restaurantData?.gst_number) ? `GSTIN: ${data.restaurant?.gstin || restaurantData?.gst_number}` : ''}</p>
               <h2 style="font-size: 14px; margin: 10px 0 5px 0;">${type === 'hourly' ? 'HOURLY REPORT' : 'ITEM WISE REPORT'}</h2>
               <div style="text-align: left; margin-top: 10px;">
                 ${type === 'hourly' 
@@ -210,9 +210,9 @@ function CashierDashboard() {
       hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true
     });
 
-    const resName = restaurantData?.name || 'MAITRED GOURMET BISTRO';
-    const resAddr = restaurantData?.address || 'M G R Nagar, Chennai';
-    const resPhone = resName.toLowerCase().includes('mugalivakkam') ? '+91 95970 66563' : (restaurantData?.phone || '31595014');
+    const resName = restaurantData?.name || user?.restaurant_name || 'Restaurant POS';
+    const resAddr = restaurantData?.address || '';
+    const resPhone = restaurantData?.phone || '';
 
     const itemRows = menuItems.map(item => `
       <div class="row">
@@ -455,9 +455,9 @@ function CashierDashboard() {
       </div>
     `).join('');
 
-    const resName = restaurantData?.name || 'MAITRED GOURMET BISTRO';
-    const resAddr = restaurantData?.address || 'M G R Nagar, Chennai';
-    const resPhone = restaurantData?.phone || '31595014';
+    const resName = restaurantData?.name || user?.restaurant_name || 'Restaurant POS';
+    const resAddr = restaurantData?.address || '';
+    const resPhone = restaurantData?.phone || '';
 
     const html = `
       <html>
@@ -781,7 +781,7 @@ function CashierDashboard() {
         <div className="header-left" style={{ flex: 1 }}>
           <div className="logo-box">MD</div>
           <div className="header-title-container">
-            <div className="header-title">MaitreD Restaurant</div>
+            <div className="header-title">{restaurantData?.name || user?.restaurant_name || 'Counter POS'}</div>
             <div className="header-subtitle">Counter POS · {timeGreeting}! {userRole}</div>
           </div>
         </div>

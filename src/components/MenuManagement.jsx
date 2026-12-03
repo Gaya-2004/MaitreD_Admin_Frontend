@@ -9,10 +9,13 @@ export const cleanCategoryName = (name) => {
     .trim();
 };
 
-const MenuManagement = () => {
+const MenuManagement = ({ restaurantId = null }) => {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [newCategory, setNewCategory] = useState({ name: '', description: 'South Indian' });
+  const [savingCategory, setSavingCategory] = useState(false);
   
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -56,15 +59,19 @@ const MenuManagement = () => {
   }, [categories]);
 
   useEffect(() => {
+    setItems([]);
+    setCategories([]);
+    setActiveCategory('All');
     fetchData();
-  }, []);
+  }, [restaurantId]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
+      const params = restaurantId ? { restaurant_id: restaurantId } : {};
       const [itemsData, categoriesData] = await Promise.all([
-        menuService.getItems().catch(() => []),
-        menuService.getCategories().catch(() => []),
+        menuService.getItems(params).catch(() => []),
+        menuService.getCategories(params).catch(() => []),
       ]);
       setItems(itemsData);
       setCategories(categoriesData);
@@ -72,6 +79,35 @@ const MenuManagement = () => {
       console.error('Failed to fetch menu data:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCreateCategory = async (e) => {
+    e.preventDefault();
+    if (!newCategory.name.trim()) return;
+    setSavingCategory(true);
+    try {
+      await menuService.createCategory({
+        name: newCategory.name.trim(),
+        description: newCategory.description,
+        ...(restaurantId ? { restaurant_id: restaurantId } : {}),
+      });
+      setNewCategory({ name: '', description: 'South Indian' });
+      await fetchData();
+    } catch (error) {
+      alert(error?.response?.data?.detail || 'Failed to create category');
+    } finally {
+      setSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async (catId) => {
+    if (!window.confirm('Delete this empty category?')) return;
+    try {
+      await menuService.deleteCategory(catId);
+      await fetchData();
+    } catch (error) {
+      alert(error?.response?.data?.detail || 'Cannot delete category (it may still contain active menu items)');
     }
   };
 
@@ -305,33 +341,50 @@ const MenuManagement = () => {
             {items.length} items · {availableCount} available
           </p>
         </div>
-        <button
-          onClick={() => {
-            setEditingItem(null);
-            setNewItem({ item_code: '', name: '', ac_type: 'Both', category_id: '', price: '', description: '', quantity: '0', image_url: '' });
-            setIsModalOpen(true);
-          }}
-          style={{
-            background: '#DF9B34',
-            color: '#1A1918',
-            border: 'none',
-            borderRadius: '24px',
-            padding: '10px 20px',
-            fontWeight: '700',
-            fontSize: '14px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            cursor: 'pointer',
-            boxShadow: '0 2px 8px rgba(223, 155, 52, 0.25)',
-            transition: 'background 0.2s ease',
-          }}
-          onMouseOver={(e) => e.currentTarget.style.background = '#C58326'}
-          onMouseOut={(e) => e.currentTarget.style.background = '#DF9B34'}
-        >
-          <Plus size={18} />
-          Add Item
-        </button>
+        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          <button
+            onClick={() => setIsCategoryModalOpen(true)}
+            style={{
+              background: 'white',
+              color: '#374151',
+              border: '1px solid #D1D5DB',
+              borderRadius: '24px',
+              padding: '10px 18px',
+              fontWeight: '700',
+              fontSize: '14px',
+              cursor: 'pointer',
+            }}
+          >
+            Categories ({categories.length})
+          </button>
+          <button
+            onClick={() => {
+              setEditingItem(null);
+              setNewItem({ item_code: '', name: '', ac_type: 'Both', category_id: '', price: '', description: '', quantity: '0', image_url: '' });
+              setIsModalOpen(true);
+            }}
+            style={{
+              background: '#DF9B34',
+              color: '#1A1918',
+              border: 'none',
+              borderRadius: '24px',
+              padding: '10px 20px',
+              fontWeight: '700',
+              fontSize: '14px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(223, 155, 52, 0.25)',
+              transition: 'background 0.2s ease',
+            }}
+            onMouseOver={(e) => e.currentTarget.style.background = '#C58326'}
+            onMouseOut={(e) => e.currentTarget.style.background = '#DF9B34'}
+          >
+            <Plus size={18} />
+            Add Item
+          </button>
+        </div>
       </div>
 
       {/* Search and Filters */}
@@ -914,6 +967,112 @@ const MenuManagement = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Restaurant-Scoped Category Management Modal */}
+      {isCategoryModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(0,0,0,0.5)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+        >
+          <div
+            style={{
+              background: 'white',
+              borderRadius: '20px',
+              width: '100%',
+              maxWidth: '480px',
+              padding: '24px',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>Restaurant Categories</h2>
+              <button
+                onClick={() => setIsCategoryModalOpen(false)}
+                style={{ background: 'none', border: 'none', fontSize: '18px', cursor: 'pointer', fontWeight: 700 }}
+              >
+                ×
+              </button>
+            </div>
+            <form onSubmit={handleCreateCategory} style={{ display: 'flex', gap: '8px', marginBottom: '16px' }}>
+              <input
+                type="text"
+                required
+                placeholder="New category name"
+                value={newCategory.name}
+                onChange={(e) => setNewCategory({ ...newCategory, name: e.target.value })}
+                style={{ flex: 1, padding: '8px 12px', borderRadius: '10px', border: '1px solid #D1D5DB' }}
+              />
+              <select
+                value={newCategory.description}
+                onChange={(e) => setNewCategory({ ...newCategory, description: e.target.value })}
+                style={{ padding: '8px', borderRadius: '10px', border: '1px solid #D1D5DB' }}
+              >
+                <option value="South Indian">South Indian</option>
+                <option value="North Indian">North Indian</option>
+                <option value="Non-Veg Varieties">Non-Veg Varieties</option>
+              </select>
+              <button
+                type="submit"
+                disabled={savingCategory}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: '#DF9B34',
+                  color: '#1A1918',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {savingCategory ? '...' : 'Add'}
+              </button>
+            </form>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {categories.map((cat) => (
+                <div
+                  key={cat.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid #E5E7EB',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 600, fontSize: '14px' }}>{cleanCategoryName(cat.name)}</div>
+                    <div style={{ fontSize: '11px', color: '#6B7280' }}>{cat.description || 'General'}</div>
+                  </div>
+                  <button
+                    onClick={() => handleDeleteCategory(cat.id)}
+                    style={{
+                      background: '#FEF2F2',
+                      border: '1px solid #FECACA',
+                      color: '#DC2626',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
